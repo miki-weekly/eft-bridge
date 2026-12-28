@@ -46,6 +46,7 @@ func TestIsAllowedOrigin(t *testing.T) {
 	extra := parseExtraOrigins("https://preview.example.com, invalid://bad, https://user:pass@evil.com, https://path.example.com/sub")
 
 	allowed := []string{
+		"https://eft.hanamiki.dev",
 		"https://raidledger.hanamiki.dev",
 		"http://localhost",
 		"http://localhost:5173",
@@ -166,27 +167,29 @@ func TestHandlersEndToEnd(t *testing.T) {
 		maxFiles:     defaultMaxFiles,
 	})
 
-	// OPTIONS PNA preflight allowed
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/logs", nil)
-	req.Header.Set("Origin", "https://raidledger.hanamiki.dev")
-	req.Header.Set("Access-Control-Request-Private-Network", "true")
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected 204 preflight, got %d", rec.Code)
-	}
-	if rec.Header().Get("Access-Control-Allow-Private-Network") != "true" {
-		t.Fatalf("expected PNA allow header")
-	}
-	if rec.Header().Get("Access-Control-Allow-Origin") != "https://raidledger.hanamiki.dev" {
-		t.Fatalf("unexpected ACAO header: %q", rec.Header().Get("Access-Control-Allow-Origin"))
+	// OPTIONS PNA preflight allowed for primary and legacy origins
+	for _, allowedOrigin := range []string{"https://eft.hanamiki.dev", "https://raidledger.hanamiki.dev"} {
+		req := httptest.NewRequest(http.MethodOptions, "/api/v1/logs", nil)
+		req.Header.Set("Origin", allowedOrigin)
+		req.Header.Set("Access-Control-Request-Private-Network", "true")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("expected 204 preflight for %s, got %d", allowedOrigin, rec.Code)
+		}
+		if rec.Header().Get("Access-Control-Allow-Private-Network") != "true" {
+			t.Fatalf("expected PNA allow header for %s", allowedOrigin)
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != allowedOrigin {
+			t.Fatalf("unexpected ACAO header for %s: %q", allowedOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+		}
 	}
 
 	// Disallowed origin rejected with 403
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
 	req.Header.Set("Origin", "https://evil.example.com")
 	req.Header.Set(tokenHeaderName, token)
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for disallowed origin, got %d", rec.Code)

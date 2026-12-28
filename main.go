@@ -37,7 +37,8 @@ const (
 	maxRelPathLen       = 512
 	maxFileReadBytes    = 64 * 1024 * 1024 // 64 MiB per response cap
 	tokenHeaderName     = "X-EFT-Bridge-Token"
-	defaultProdOrigin   = "https://raidledger.hanamiki.dev"
+	defaultProdOrigin   = "https://eft.hanamiki.dev"
+	defaultLegacyOrigin = "https://raidledger.hanamiki.dev"
 	bridgeModeLogsOnly  = "logs-only"
 	maxOriginHeaderLen  = 256
 )
@@ -138,7 +139,7 @@ func isAllowedOrigin(origin string, extra map[string]struct{}) bool {
 		return false
 	}
 	normalized := strings.ToLower(strings.TrimSpace(origin))
-	if normalized == defaultProdOrigin {
+	if normalized == defaultProdOrigin || normalized == defaultLegacyOrigin {
 		return true
 	}
 	if isLoopbackOrigin(origin) {
@@ -551,7 +552,7 @@ func main() {
 	fmt.Printf("Listening: http://%s\n", addr)
 	fmt.Printf("Logs dir:  %s\n", cfg.logsRoot)
 	fmt.Printf("Token:     %s\n", cfg.token)
-	fmt.Println("Paste the port and pairing token into RaidLedger -> Import Logs -> EFT Bridge.")
+	fmt.Println("Paste the port and pairing token into eft track -> Import Logs -> EFT Bridge.")
 	fmt.Println("Press Ctrl+C to stop.")
 
 	sigCh := make(chan os.Signal, 1)

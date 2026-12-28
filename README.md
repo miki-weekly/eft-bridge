@@ -7,7 +7,7 @@ Zero-dependency local-only Escape from Tarkov log bridge for web browsers (Firef
 - **Logs only**: serves only Escape from Tarkov `.log` files matching `application`, `backend`, `notifications`, `push-notifications`, or `output`. Zero screenshot access, zero game process/memory inspection, zero outbound network requests.
 - **Loopback only**: binds strictly to `127.0.0.1:<port>` (default `47621`).
 - **Pairing token**: generates a random 32-character hex token on startup required via `X-EFT-Bridge-Token` on every API call using constant-time comparison.
-- **Strict CORS & Private Network Access**: allows `https://raidledger.hanamiki.dev`, local `http://localhost` / `http://127.0.0.1` development origins, and any origin passed via `--allow-origin`. Rejects disallowed origins with `403`.
+- **Strict CORS & Private Network Access**: allows `https://eft.hanamiki.dev` (plus legacy `https://raidledger.hanamiki.dev` during redirect transition), local `http://localhost` / `http://127.0.0.1` development origins, and any origin passed via `--allow-origin`. Rejects disallowed origins with `403`.
 - **Path confinement**: rejects `..`, backslashes, absolute paths, drive letters, NUL bytes, unsupported channels, and symlinks/reparse points resolving outside the selected logs root.
 
 ## Quick Start
@@ -22,7 +22,7 @@ Zero-dependency local-only Escape from Tarkov log bridge for web browsers (Firef
    ```
 
    On Windows, omit `--logs-dir` to auto-detect standard BSG and Steam installation folders, or enter the path when prompted.
-3. Copy the printed **port** and **pairing token** into RaidLedger → **Import Logs** → **EFT Bridge**.
+3. Copy the printed **port** and **pairing token** into eft track → **Import Logs** → **EFT Bridge**.
 4. Press `Ctrl+C` to stop the bridge.
 
 ### Option B — No-Binary Windows PowerShell Script (`eft-bridge.ps1`)

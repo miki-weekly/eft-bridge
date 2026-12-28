@@ -19,9 +19,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:BridgeVersion = '0.1.0-ps1'
+$script:BridgeVersion = '0.1.1-ps1'
 $script:BridgeMode = 'logs-only'
-$script:DefaultProdOrigin = 'https://raidledger.hanamiki.dev'
+$script:DefaultProdOrigin = 'https://eft.hanamiki.dev'
+$script:DefaultLegacyOrigin = 'https://raidledger.hanamiki.dev'
 $script:TokenHeaderName = 'X-EFT-Bridge-Token'
 $script:MaxWalkDepth = 6
 $script:MaxWalkEntries = 50000
@@ -131,7 +132,7 @@ function Test-AllowedOrigin {
     return $false
   }
   $trimmed = $Origin.Trim()
-  if ($trimmed.Equals($script:DefaultProdOrigin, [System.StringComparison]::OrdinalIgnoreCase)) {
+  if ($trimmed.Equals($script:DefaultProdOrigin, [System.StringComparison]::OrdinalIgnoreCase) -or $trimmed.Equals($script:DefaultLegacyOrigin, [System.StringComparison]::OrdinalIgnoreCase)) {
     return $true
   }
   if (Test-LoopbackOrigin -Origin $trimmed) {
@@ -348,7 +349,7 @@ Write-Host "eft-bridge $script:BridgeVersion (logs-only, PowerShell)"
 Write-Host "Listening: $prefix"
 Write-Host "Logs dir:  $logsRoot"
 Write-Host "Token:     $effectiveToken"
-Write-Host 'Paste the port and pairing token into RaidLedger -> Import Logs -> EFT Bridge.'
+Write-Host 'Paste the port and pairing token into eft track -> Import Logs -> EFT Bridge.'
 Write-Host 'Press Ctrl+C to stop.'
 
 try {
