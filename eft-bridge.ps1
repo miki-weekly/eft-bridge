@@ -13,19 +13,20 @@ param(
   [int]$Port = 47621,
   [string]$Token = '',
   [string]$AllowOrigin = '',
-  [int]$MaxFiles = 500
+  [int]$MaxFiles = 5000
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:BridgeVersion = '0.1.1-ps1'
+$script:BridgeVersion = '0.1.2-ps1'
 $script:BridgeMode = 'logs-only'
 $script:DefaultProdOrigin = 'https://eft.hanamiki.dev'
 $script:DefaultLegacyOrigin = 'https://raidledger.hanamiki.dev'
 $script:TokenHeaderName = 'X-EFT-Bridge-Token'
+$script:MaxAllowedFiles = 20000
 $script:MaxWalkDepth = 6
-$script:MaxWalkEntries = 50000
+$script:MaxWalkEntries = 200000
 $script:MaxRelPathLen = 512
 $script:MaxFileReadBytes = 67108864 # 64 MiB
 $script:MaxOriginHeaderLen = 256
@@ -38,8 +39,8 @@ if ($Port -lt 1024 -or $Port -gt 65535) {
 
 if ($MaxFiles -lt 1) {
   $MaxFiles = 1
-} elseif ($MaxFiles -gt 5000) {
-  $MaxFiles = 5000
+} elseif ($MaxFiles -gt $script:MaxAllowedFiles) {
+  $MaxFiles = $script:MaxAllowedFiles
 }
 
 function Get-DefaultLogsDir {
@@ -211,6 +212,7 @@ function Get-RelevantLogFiles {
   $stack = New-Object 'System.Collections.Generic.Stack[object]'
   $stack.Push(@{ Dir = $RootFull; Depth = 0 })
   $visited = 0
+  $walkTruncated = $false
   $sep = [System.IO.Path]::DirectorySeparatorChar
   $rootWithSep = $RootFull.TrimEnd($sep) + $sep
   $epoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [System.DateTimeKind]::Utc)
@@ -231,7 +233,10 @@ function Get-RelevantLogFiles {
 
     foreach ($entry in $entries) {
       $visited++
-      if ($visited -gt $script:MaxWalkEntries) { break }
+      if ($visited -gt $script:MaxWalkEntries) {
+        $walkTruncated = $true
+        break
+      }
       if (Test-IsReparsePoint -Info $entry) { continue }
       if ($entry -is [System.IO.DirectoryInfo]) {
         if ($depth + 1 -lt $script:MaxWalkDepth) {
@@ -254,11 +259,24 @@ function Get-RelevantLogFiles {
     }
   }
 
-  $sorted = $results | Sort-Object -Property @{ Expression = { $_.mtimeMs }; Descending = $true }, @{ Expression = { $_.path }; Descending = $true }
-  if ($null -eq $sorted) {
-    return @()
+  $totalRelevant = $results.Count
+  if ($totalRelevant -eq 0) {
+    return [pscustomobject]@{
+      files = @()
+      totalRelevant = 0
+      truncated = $walkTruncated
+      maxFiles = $Limit
+    }
   }
-  return @($sorted | Select-Object -First $Limit)
+  $sorted = $results | Sort-Object -Property @{ Expression = { $_.mtimeMs }; Descending = $true }, @{ Expression = { $_.path }; Descending = $true }
+  $selected = @($sorted | Select-Object -First $Limit)
+  $truncated = ($totalRelevant -gt $selected.Count) -or $walkTruncated
+  return [pscustomobject]@{
+    files = $selected
+    totalRelevant = $totalRelevant
+    truncated = $truncated
+    maxFiles = $Limit
+  }
 }
 
 function Get-QueryParam {
@@ -412,12 +430,23 @@ try {
           })
         }
         '/api/v1/logs' {
-          $files = Get-RelevantLogFiles -RootFull $logsRoot -Limit $MaxFiles
+          $effectiveLimit = $MaxFiles
+          $rawLimit = (Get-QueryParam -RawQuery $req.Url.Query -Key 'limit').Trim()
+          if (-not [string]::IsNullOrEmpty($rawLimit)) {
+            $parsedLimit = 0
+            if ([int]::TryParse($rawLimit, [ref]$parsedLimit) -and $parsedLimit -ge 1) {
+              $effectiveLimit = [Math]::Min($parsedLimit, $script:MaxAllowedFiles)
+            }
+          }
+          $listing = Get-RelevantLogFiles -RootFull $logsRoot -Limit $effectiveLimit
           Write-JsonResponse -Response $res -StatusCode 200 -Payload ([pscustomobject]@{
             version = $script:BridgeVersion
             mode = $script:BridgeMode
             logsDirName = $logsDirName
-            files = @($files)
+            files = @($listing.files)
+            totalRelevant = [int]$listing.totalRelevant
+            truncated = [bool]$listing.truncated
+            maxFiles = [int]$listing.maxFiles
           })
         }
         '/api/v1/logs/file' {
