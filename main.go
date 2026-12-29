@@ -30,10 +30,10 @@ const (
 	defaultPort         = 47621
 	minPort             = 1024
 	maxPort             = 65535
-	defaultMaxFiles     = 500
-	maxAllowedFiles     = 5000
+	defaultMaxFiles     = 5000
+	maxAllowedFiles     = 20000
 	maxWalkDepth        = 6
-	maxWalkEntries      = 50000
+	maxWalkEntries      = 200000
 	maxRelPathLen       = 512
 	maxFileReadBytes    = 64 * 1024 * 1024 // 64 MiB per response cap
 	tokenHeaderName     = "X-EFT-Bridge-Token"
@@ -72,10 +72,13 @@ type healthResponse struct {
 }
 
 type logsListResponse struct {
-	Version     string         `json:"version"`
-	Mode        string         `json:"mode"`
-	LogsDirName string         `json:"logsDirName"`
-	Files       []logFileEntry `json:"files"`
+	Version       string         `json:"version"`
+	Mode          string         `json:"mode"`
+	LogsDirName   string         `json:"logsDirName"`
+	Files         []logFileEntry `json:"files"`
+	TotalRelevant int            `json:"totalRelevant"`
+	Truncated     bool           `json:"truncated"`
+	MaxFiles      int            `json:"maxFiles"`
 }
 
 type errorResponse struct {
@@ -227,9 +230,10 @@ func resolveSafeLogPath(logsRoot, relPath string) (string, os.FileInfo, error) {
 	return resolved, info, nil
 }
 
-func listRelevantLogs(logsRoot string, maxFiles int) ([]logFileEntry, error) {
+func listRelevantLogs(logsRoot string, maxFiles int) ([]logFileEntry, int, bool, error) {
 	entries := make([]logFileEntry, 0, 64)
 	visited := 0
+	walkTruncated := false
 	var walkErrLimit = errors.New("walk entry limit reached")
 
 	err := filepath.WalkDir(logsRoot, func(path string, d fs.DirEntry, err error) error {
@@ -238,6 +242,7 @@ func listRelevantLogs(logsRoot string, maxFiles int) ([]logFileEntry, error) {
 		}
 		visited++
 		if visited > maxWalkEntries {
+			walkTruncated = true
 			return walkErrLimit
 		}
 		if path == logsRoot {
@@ -276,7 +281,7 @@ func listRelevantLogs(logsRoot string, maxFiles int) ([]logFileEntry, error) {
 		return nil
 	})
 	if err != nil && !errors.Is(err, walkErrLimit) {
-		return nil, err
+		return nil, 0, false, err
 	}
 
 	sort.Slice(entries, func(i, j int) bool {
@@ -285,10 +290,13 @@ func listRelevantLogs(logsRoot string, maxFiles int) ([]logFileEntry, error) {
 		}
 		return entries[i].Path > entries[j].Path
 	})
+	totalRelevant := len(entries)
+	truncated := walkTruncated
 	if len(entries) > maxFiles {
 		entries = entries[:maxFiles]
+		truncated = true
 	}
-	return entries, nil
+	return entries, totalRelevant, truncated, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -363,16 +371,30 @@ func newHandler(cfg config) http.Handler {
 				LogsDirName: cfg.logsDirName,
 			})
 		case "/api/v1/logs":
-			files, err := listRelevantLogs(cfg.logsRoot, cfg.maxFiles)
+			effectiveLimit := cfg.maxFiles
+			if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+				parsed, parseErr := strconv.Atoi(rawLimit)
+				if parseErr == nil && parsed >= 1 {
+					if parsed > maxAllowedFiles {
+						effectiveLimit = maxAllowedFiles
+					} else {
+						effectiveLimit = parsed
+					}
+				}
+			}
+			files, totalRelevant, truncated, err := listRelevantLogs(cfg.logsRoot, effectiveLimit)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "failed to list logs"})
 				return
 			}
 			writeJSON(w, http.StatusOK, logsListResponse{
-				Version:     version,
-				Mode:        bridgeModeLogsOnly,
-				LogsDirName: cfg.logsDirName,
-				Files:       files,
+				Version:       version,
+				Mode:          bridgeModeLogsOnly,
+				LogsDirName:   cfg.logsDirName,
+				Files:         files,
+				TotalRelevant: totalRelevant,
+				Truncated:     truncated,
+				MaxFiles:      effectiveLimit,
 			})
 		case "/api/v1/logs/file":
 			handleLogFile(w, r, cfg.logsRoot)
@@ -473,7 +495,7 @@ func main() {
 		portFlag        = flag.Int("port", defaultPort, "Local loopback port (1024-65535)")
 		tokenFlag       = flag.String("token", "", "Optional pairing token (random 32-hex generated if omitted)")
 		allowOriginFlag = flag.String("allow-origin", "", "Comma-separated extra allowed origins")
-		maxFilesFlag    = flag.Int("max-files", defaultMaxFiles, "Maximum number of log files returned (1-5000)")
+		maxFilesFlag    = flag.Int("max-files", defaultMaxFiles, "Maximum number of log files returned (1-20000)")
 		versionFlag     = flag.Bool("version", false, "Print version and exit")
 	)
 	flag.Parse()

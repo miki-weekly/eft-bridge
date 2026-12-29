@@ -33,7 +33,7 @@ If you prefer not to run a compiled `.exe`, download and inspect the single-file
 powershell -ExecutionPolicy Bypass -File .\eft-bridge.ps1
 ```
 
-Optional flags mirror the Go binary: `-LogsDir "C:\Path\To\Logs"`, `-Port 47621`, `-Token "..."`, `-AllowOrigin "https://..."`, `-MaxFiles 500`.
+Optional flags mirror the Go binary: `-LogsDir "C:\Path\To\Logs"`, `-Port 47621`, `-Token "..."`, `-AllowOrigin "https://..."`, `-MaxFiles 5000`.
 
 ### Option C — Build Locally with Go
 
@@ -76,7 +76,7 @@ Prebuilt binaries are unsigned until official open-source code signing is config
 | `--port` | `47621` | Loopback port (`1024`–`65535`) |
 | `--token` | random 32-hex | Pairing token required in `X-EFT-Bridge-Token` |
 | `--allow-origin` | none | Comma-separated additional allowed origins |
-| `--max-files` | `500` | Maximum number of log entries returned (`1`–`5000`) |
+| `--max-files` | `5000` | Default maximum number of log entries returned (`1`–`20000`) |
 | `--version` | `false` | Print version and exit |
 
 ## HTTP API
@@ -84,7 +84,7 @@ Prebuilt binaries are unsigned until official open-source code signing is config
 All endpoints require `X-EFT-Bridge-Token` and use `GET` (plus `OPTIONS` preflight).
 
 - `GET /api/v1/health` — returns `{ ok, version, mode: "logs-only", logsDirName }` (never returns the full local path).
-- `GET /api/v1/logs` — lists relevant `.log` files sorted newest-first (`{ version, mode, logsDirName, files: [{ path, size, mtimeMs }] }`).
+- `GET /api/v1/logs[?limit=<n>]` — lists relevant `.log` files sorted newest-first (`{ version, mode, logsDirName, files: [{ path, size, mtimeMs }], totalRelevant, truncated, maxFiles }`). Optional `limit` is clamped to `1`–`20000`.
 - `GET /api/v1/logs/file?path=<relative>[&offset=<bytes>]` — streams UTF-8 log content starting at `offset` (up to `64 MiB` per response) with `X-File-Size` and `X-File-Mtime-Ms` headers.
 
 ## Building From Source

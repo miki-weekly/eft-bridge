@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -277,5 +278,55 @@ func TestHandlersEndToEnd(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
 		t.Fatalf("expected empty 200 past EOF, got %d (%q)", rec.Code, rec.Body.String())
+	}
+
+	// Logs limit query parameter truncates and reports metadata accurately
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/logs?limit=1", nil)
+	req.Header.Set(tokenHeaderName, token)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 logs?limit=1, got %d", rec.Code)
+	}
+	var limited logsListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &limited); err != nil {
+		t.Fatalf("unmarshal limited logs: %v", err)
+	}
+	if len(limited.Files) != 1 || limited.TotalRelevant != 2 || !limited.Truncated || limited.MaxFiles != 1 {
+		t.Fatalf("unexpected limited logs metadata: %+v", limited)
+	}
+
+	// Invalid limit falls back to default config maxFiles (5000) without truncating 2 files
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/logs?limit=invalid", nil)
+	req.Header.Set(tokenHeaderName, token)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var fallbackList logsListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &fallbackList); err != nil {
+		t.Fatalf("unmarshal fallback logs: %v", err)
+	}
+	if len(fallbackList.Files) != 2 || fallbackList.TotalRelevant != 2 || fallbackList.Truncated || fallbackList.MaxFiles != defaultMaxFiles {
+		t.Fatalf("unexpected fallback logs metadata: %+v", fallbackList)
+	}
+}
+
+func TestListRelevantLogsExceeds500Default(t *testing.T) {
+	rawRoot := t.TempDir()
+	root, err := resolveLogsRoot(rawRoot)
+	if err != nil {
+		t.Fatalf("resolveLogsRoot: %v", err)
+	}
+	for i := 0; i < 650; i++ {
+		name := "2026.12.20_10-00-00_" + strings.Repeat("0", 4-len(strconv.Itoa(i))) + strconv.Itoa(i) + " notifications.log"
+		if err := os.WriteFile(filepath.Join(root, name), []byte("ok\n"), 0o644); err != nil {
+			t.Fatalf("write file %d: %v", i, err)
+		}
+	}
+	files, total, truncated, err := listRelevantLogs(root, defaultMaxFiles)
+	if err != nil {
+		t.Fatalf("listRelevantLogs: %v", err)
+	}
+	if len(files) != 650 || total != 650 || truncated {
+		t.Fatalf("expected all 650 files with defaultMaxFiles=%d, got len=%d total=%d truncated=%v", defaultMaxFiles, len(files), total, truncated)
 	}
 }
